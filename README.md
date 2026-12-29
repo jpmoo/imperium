@@ -16,10 +16,10 @@ Zoom out to the whole theater under its weather, or in until you can pick out si
 
 | | |
 |---|---|
-| ![Tanks and infantry around a port city](docs/screenshots/city.jpg) Forces on the move around a port | ![Three tanks, one of them firing](docs/screenshots/tank-firing.jpg) A tank unit opens fire |
+| ![Tanks and infantry around a port city](docs/screenshots/port-city.jpg) Forces on the move around a port | ![Three tanks, one of them firing](docs/screenshots/tanks-firing.jpg) A tank unit opens fire |
 | ![A destroyer on fire, trailing black smoke](docs/screenshots/damaged-destroyer.jpg) A damaged destroyer runs for port | ![The whole theater, half of it under fog](docs/screenshots/map.jpg) The theater on day 100, with the enemy found |
 
-![The start screen](docs/screenshots/menu.jpg)
+![The start screen](docs/screenshots/start-screen.jpg)
 *Choose the climate, the size of the planet and the strength of the enemy.*
 
 ## Quick start
