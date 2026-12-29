@@ -21,6 +21,7 @@ class Cloud {
     this.mat.uniforms.uH.value = h; let n = 0; const keep = [];
     for (const p of this.p) {
       p.t += dt; if (p.t < 0) { keep.push(p); continue; } if (p.t >= p.life) continue; keep.push(p);
+      if (p.on) { p.x += p.on.x - (p.ox ?? p.on.x); p.z += p.on.z - (p.oz ?? p.on.z); p.ox = p.on.x; p.oz = p.on.z; }      // carried along by what it burns on
       const k = Math.exp(-p.drag * dt); p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       const f = p.t / p.life, i = n++; this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z; this.sd[i * 2] = p.seed; this.sd[i * 2 + 1] = p.t; this.siz[i] = p.s0 + (p.s1 - p.s0) * Math.sqrt(f);
       const a = p.a * (f < 0.12 ? f / 0.12 : 1 - (f - 0.12) / 0.88); this.col[i * 4] = p.r; this.col[i * 4 + 1] = p.gr; this.col[i * 4 + 2] = p.b; this.col[i * 4 + 3] = a;
@@ -44,6 +45,12 @@ export class Effects {
   burn(x, z, r, k) { const u = uniforms.uScar.value; let b = u[0]; for (const q of u) if (q.w < b.w) b = q; b.set(x, z, r, k); }
   tracer(a, b, delay = 0, tone = [1, 0.75, 0.35]) { this.tr.push({ a, b, t: -delay, life: Math.max(0.09, Math.hypot(a[0] - b[0], a[2] - b[2]) / 60), tone }); }
   flash(x, y, z, s = 1) { this.fires.add({ x, y, z, s0: s * 0.9, s1: s * 0.5, life: 0.09, r: 3, gr: 2.1, b: 1.1, seed: -1 }); this.smokes.add({ x, y, z, vy: 0.5, vx: 0.2, drag: 1, s0: s * 0.35, s1: s * 1.1, life: 0.9, r: 0.7, gr: 0.68, b: 0.64, a: 0.3 }); }
+  /** A tank gun going off: a tongue of flame out of the barrel, then a jet of smoke along the shot. */
+  muzzle([x, y, z], [a, b, c], s = 1) {
+    for (let i = 0; i < 9; i++) { const d = (i * 0.085 - 0.03) * s, w = [0.3, 0.46, 0.52, 0.5, 0.44, 0.36, 0.28, 0.2, 0.12][i] * s; this.fires.add({ x: x + a * d, y: y + b * d, z: z + c * d, vx: a * 0.6, vy: b * 0.6, vz: c * 0.6, s0: w, s1: w * 0.8, life: 0.17, r: 1.5, gr: 0.62 - i * 0.03, b: 0.13, seed: -1 }); }
+    for (let i = 0; i < 9; i++) { const v = 1.2 + i * 0.75; this.smokes.add({ x: x + a * 0.1, y: y + b * 0.1, z: z + c * 0.1, vx: a * v + R(0.25), vy: b * v + 0.18 + R(0.15), vz: c * v + R(0.25), drag: 3.2, s0: 0.14 * s, s1: (0.75 + i * 0.05) * s, life: 1.1 + i * 0.05, r: 0.72, gr: 0.69, b: 0.64, a: 0.34 }); }
+    this.dust(x + a * 0.3, y - 0.45, z + c * 0.3);
+  }
   explode(x, y, z, s = 1, water = false) {
     this.hear?.('boom', x, z, { size: s }); if (s > 0.5) this.rings.push({ x, y, z, t: 0, s }); if (water && s > 1) this.hear?.('splash', x, z);
     this.fires.add({ x, y, z, s0: s * 2.5, s1: s * 5, life: 0.22, r: 2.4, gr: 1.7, b: 1, seed: -1 }); if (!water) this.burn(x, z, s * 1.5, 0.85);

@@ -1,6 +1,7 @@
-// Imperium: the planetary phase. Joins the rules (engine/), the picture (gfx/) and the panels.
+// Imperium. Joins the rules (engine/), the picture (gfx/) and the panels.
 import { Game, UNITS, dist } from './engine/game.js';
 import { playTurn, wantsToYield } from './engine/ai.js';
+import { fileName, toFile, fromFile } from './engine/savefile.js';
 import { Stage } from './gfx/stage.js';
 import { Markers } from './gfx/markers.js';
 import { PALETTES } from './gfx/shared.js';
@@ -101,12 +102,29 @@ function tell(events, day = g.day) {
     if (e.t === 'capture') { const c = g.cities[e.city].name; if (e.side === 0) add(e.won ? `${c} taken` : `Assault on ${c} failed`, e.won ? 'good' : 'bad'); else if (e.was === 0) add(e.won ? `${c} has fallen` : `${c} held against an assault`, e.won ? 'bad' : 'good'); }
     if (e.t === 'razed' && (e.was === 0 || stage.sight?.[g.cell(e.x, e.y)] || g.sides[0].known[e.city] !== undefined)) add(e.nuke ? `${g.cities[e.city].name} is gone, and the land around it with it` : `${g.cities[e.city].name} bombed to ruins`, e.was === 0 ? 'bad' : 'good');
     if (e.t === 'weather') add(e.soon ? `${e.name} expected tomorrow` : e.on ? `${e.name}: ${e.effect[0].toLowerCase()}${e.effect.slice(1, -1)}` : `The ${e.name.toLowerCase()} has passed`, e.on ? 'bad' : '', { act: 'climate' });
+    if (e.t === 'repaired' && e.side === 0) add(`${UNITS[e.type].name} repaired${at}`, 'good');
     if (e.t === 'crash' && e.side === 0) add(`${UNITS[e.type].name} out of fuel, lost${at}`, 'bad');
   }
   if (out.length) UI.report(out, day); announce(events);
 }
 function flush() { const e = g.drain(); stage.play(e); tell(e); cue(e); return e; }
 const save = () => { if (g && !demo && !g.over && !ui.enemy) try { localStorage.setItem(SAVE, JSON.stringify(g)); } catch { UI.toast('This browser will not store the save.', true); } };
+
+/** The game as a file for the player to keep, move or share. */
+function saveFile() {
+  if (!g || demo || g.over) return; if (busy || ui.enemy) { UI.toast('Wait until the enemy has moved.', true); return; }
+  const a = document.createElement('a'), link = URL.createObjectURL(new Blob([toFile(g)], { type: 'application/json' })); a.href = link; a.download = fileName(g); a.click(); setTimeout(() => URL.revokeObjectURL(link), 10000); UI.screen(''); refresh(); UI.toast(`Saved as ${a.download}`);
+}
+let incoming = null;
+function pickFile() { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = () => i.files[0] && readFile(i.files[0]); i.click(); }
+async function readFile(f) {
+  try {
+    if (f.size > 2e7) throw new Error('That is not an Imperium save.'); const o = fromFile(await f.text()); Game.load(structuredClone(o));
+    const now = demo ? read(SAVE) : g.over ? null : g; if (!now) { openSave(o); return; }
+    incoming = o; UI.replaceScreen(o, now, !demo && !busy);
+  } catch (err) { console.warn(err); UI.toast(err instanceof TypeError || err instanceof RangeError ? 'This Imperium save is damaged and cannot be opened.' : err.message, true); }
+}
+function openSave(o) { load(() => Game.load(o)).then(save); }
 
 // ---- the day ------------------------------------------------------------------------------------
 function show(u, force = false) { if (force || !stage.inView(u.x, u.y)) stage.look(u.x, u.y); }
@@ -139,8 +157,11 @@ async function endDay() {
   morning();
 }
 function over() {
-  if (!g.over) return false; busy = false; ui.enemy = false; ui.cur = null; refresh(); localStorage.removeItem(SAVE); localStorage.setItem('imperium.last', JSON.stringify(g.outcome()));
-  setTimeout(() => { sound.play(g.over.winner === 0 ? 'victory' : 'defeat', { gain: 0.6 }); UI.overScreen(g.outcome()); }, 1600); return true;
+  if (!g.over) return false; busy = true; Object.assign(ui, { enemy: false, cur: null, sel: null, mode: null, list: false }); refresh(); localStorage.removeItem(SAVE);
+  const it = g; setTimeout(async () => {      // let the last blow land, then lift the fog and rise to see the whole planet
+    await settle(6000); if (g !== it) return; g.reveal(); stage.clear = true; stage.refog(); Object.assign(stage.goal, { x: 0, z: 0, dist: stage.far(), yaw: 0, tilt: 0 }); refresh();
+    sound.play(g.over.winner === 0 ? 'victory' : 'defeat', { gain: 0.6 }); await pause(1800); if (g === it) UI.overScreen(g.outcome());
+  }, 900); return true;
 }
 
 // ---- orders -------------------------------------------------------------------------------------
@@ -191,7 +212,9 @@ function send(to) {
   if (ui.mode === 'patrol') order({ k: 'patrol', ax: u.x, ay: u.y, bx: to.x, by: to.y, leg: false }); else order({ k: 'goto', x: to.x, y: to.y });
 }
 const ACT = {
-  cities: () => UI.citiesScreen(g), help: () => UI.helpScreen(), pause: () => UI.pauseScreen({ ...set, level: g.level }), dismiss: () => { if (demo) return UI.homeScreen(setup, read(SAVE)); UI.screen(''); if (g) next(); },
+  cities: () => UI.citiesScreen(g), help: () => UI.helpScreen(), pause: () => UI.pauseScreen({ ...set, level: g.level, over: !!g.over }), dismiss: () => { if (demo) return UI.homeScreen(setup, read(SAVE)); UI.screen(''); if (g.over) refresh(); else next(); },
+  savefile: () => saveFile(), loadfile: () => pickFile(), replace: () => { const o = incoming; incoming = null; if (o) openSave(o); },
+  results: () => { if (g.over) UI.overScreen(g.outcome()); }, again: () => { const { seed, size, world, level, planet } = g; load(() => Game.create({ seed, size, world, level, planet }), true); },
   world: (d) => { setup.world = d.v; UI.climateScreen(d.v, PALETTES[d.v], true); }, climate: () => UI.climateScreen(g.world, PALETTES[g.world]),
   whole: () => { if (stage.goal.dist > stage.far() * 0.9) { const u = ui.cur || g.mine(0)[0]; stage.look(u.x, u.y, 120); } else { Object.assign(stage.goal, { x: 0, z: 0, dist: stage.far(), yaw: 0, tilt: 0 }); } },
   grid: () => { set.grid = !set.grid; stage.grid = set.grid; keep(); refresh(); }, auto: () => { set.auto = !set.auto; keep(); if (set.auto && !ui.waiting && !ui.cur) endDay(); }, end: () => endDay(), next: () => next(),
@@ -217,12 +240,12 @@ const ACT = {
     if (u && g.visible(0, u)) { stage.look(u.x, u.y, Math.min(stage.goal.dist, 110)); ui.sel = { x: u.x, y: u.y }; refresh(); return; }
     stage.look(+d.x, +d.y, Math.min(stage.goal.dist, 110)); ui.ghost = { x: +d.x, y: +d.y, type: d.type, until: stage.time + 9 }; UI.toast('It is out of sight now. This is where it was last seen.');
   },
-  hours: (d) => { set.hours = stage.hours = d.v; keep(); UI.pauseScreen({ ...set, level: g.level }); },
-  quality: (d) => { set.quality = d.v; keep(); save(); location.reload(); }, home: () => { save(); home(); }, yield: () => UI.askScreen('Give up the planet?', 'This ends the campaign here and cannot be undone.', 'Surrender', 'yielded', 'Keep fighting'), yielded: () => { UI.screen(''); g.surrender(0); over(); }, accept: () => { UI.screen(''); g.surrender(1); over(); },
-  sound: () => { set.muted = !set.muted; sound.mute(set.muted); keep(); UI.toast(set.muted ? 'Sound off' : 'Sound on'); if ($('#mute')) UI.pauseScreen({ ...set, level: g.level }); },
+  hours: (d) => { set.hours = stage.hours = d.v; keep(); UI.pauseScreen({ ...set, level: g.level, over: !!g.over }); },
+  quality: (d) => { set.quality = d.v; keep(); save(); location.reload(); }, home: () => { save(); home(); }, yield: () => UI.askScreen('Give up the planet?', 'The planet goes to the enemy, and this cannot be undone.', 'Surrender', 'yielded', 'Keep fighting'), yielded: () => { UI.screen(''); if (g.over) return; g.surrender(0); over(); }, accept: () => { UI.screen(''); if (g.over) return; g.surrender(1); over(); },
+  sound: () => { set.muted = !set.muted; sound.mute(set.muted); keep(); UI.toast(set.muted ? 'Sound off' : 'Sound on'); if ($('#mute')) UI.pauseScreen({ ...set, level: g.level, over: !!g.over }); },
   set: (d) => { setup[d.k] = d.v; UI.homeScreen(setup, read(SAVE)); }, begin: () => { setup.planet = setup.planet.trim() || 'Unnamed'; load(() => Game.create({ ...setup, seed: (Math.random() * 2 ** 31) | 0 }), true); }, resume: () => load(() => Game.load(read(SAVE))),
 };
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b || b.matches('input')) return; if (b.tagName === 'BUTTON') { b.blur(); sound.play('click', { gain: 0.5 }); } if (busy && !['whole', 'grid', 'jump', 'help', 'climate', 'pause', 'dismiss', 'sound', 'hours'].includes(b.dataset.act)) return; ACT[b.dataset.act]?.(b.dataset); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b || b.matches('input')) return; if (b.tagName === 'BUTTON') { b.blur(); sound.play('click', { gain: 0.5 }); } if (busy && !(g.over && ['results', 'again', 'home', 'cities', 'city'].includes(b.dataset.act)) && !['whole', 'grid', 'jump', 'help', 'climate', 'pause', 'dismiss', 'sound', 'hours', 'loadfile', 'replace'].includes(b.dataset.act)) return; ACT[b.dataset.act]?.(b.dataset); });
 document.addEventListener('input', (e) => { const a = e.target.dataset.act; if (a === 'level') { setup.level = +e.target.value; $('#lvl').textContent = `Enemy level ${setup.level} of 15`; $('#lvn').textContent = UI.levelNote(setup.level); } if (a === 'name') setup.planet = e.target.value; if (a === 'auto') ACT.auto(); if (a === 'vol') { const k = e.target.dataset.k; set[k] = +e.target.value; sound.setVolume(k, set[k]); keep(); if (k === 'fx') sound.play('cannon', { gain: 0.5 }); } });
 
 // ---- pointer and keys ---------------------------------------------------------------------------
@@ -278,7 +301,7 @@ async function load(make, isNew = false) {
 /** The title screen plays over a world at war: the computer against itself, with the sky clear. */
 function home() {
   setup.level = 8;      // every visit to the start screen begins from an even fight
-  g = Game.create({ seed: 4242, size: 'moon', world: 'temperate', level: 8 }); demo = true; document.body.classList.add('menu'); for (let i = 0; i < 116 && !g.over; i++) { playTurn(g); g.endTurn(); } g.drain(); g.sides[0].seen.fill(1);
+  g = Game.create({ seed: 4242, size: 'moon', world: 'temperate', level: 8 }); demo = true; busy = false; document.body.classList.add('menu'); for (let i = 0; i < 116 && !g.over; i++) { playTurn(g); g.endTurn(); } g.drain(); g.sides[0].seen.fill(1);
   stage.clear = true; stage.setGame(g); stage.grid = false; const c = g.cities.filter((q) => q.port && q.owner >= 0).sort((a, b) => Math.hypot(a.x - g.w / 2, a.y - g.h / 2) - Math.hypot(b.x - g.w / 2, b.y - g.h / 2))[0]; stage.look(c.x - 1.6, c.y, 46); stage.jump(); UI.homeScreen(setup, read(SAVE));
 }
 addEventListener('resize', () => { stage.resize(); marks.resize(); mapDirty = true; });

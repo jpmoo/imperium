@@ -21,6 +21,10 @@ const PACE = { army: 1.5, apc: 2.6, tank: 2.1, artillery: 1.3, transport: 2.6, d
 export const QUALITY = { high: { px: 2, least: 1.5, msaa: 4, steps: 34, shadow: 4096, fog: 0.5, grass: 150000, ao: 16, bokeh: 40, relief: 4096, ssr: 1 }, medium: { px: 2, least: 1, msaa: 4, steps: 24, shadow: 4096, fog: 0.45, grass: 85000, ao: 10, bokeh: 22, relief: 2048, ssr: 1 }, low: { px: 0.75, least: 0, msaa: 0, steps: 14, shadow: 1024, fog: 0.4, grass: 16000, ao: 0, bokeh: 0, relief: 1024, ssr: 0 } };
 const PAINT = ['#c8cdd0', '#8f1f1c', '#23415f', '#d9b13a', '#2b2d30', '#5d7a68', '#b9562c'].map((c) => new THREE.Color(c));
 
+/** Where the vehicles of a unit stand, in the order they are lost from the end: [across, along]. As many as its strength. */
+const RANKS = { tank: [[0, 0.95], [-0.86, -0.55], [0.86, -0.55]], apc: [[-0.78, 0.45], [0.78, -0.5]] };
+const HULL = { battleship: [3, 1.1], carrier: [3.2, 1], transport: [2, 0.8], destroyer: [1.9, 0.7], submarine: [1.2, 0.4] };      // how far fires reach fore and aft, and the height of the deck
+
 export class Stage {
   constructor(canvas, quality = 'medium') {
     this.canvas = canvas; this.q = QUALITY[quality] || QUALITY.medium;
@@ -254,11 +258,13 @@ export class Stage {
     this.refog();
   }
   get busy() { for (const v of this.vis.values()) if (v.q.length) return true; return false; }
+  /** The end of a gun barrel on one of the vehicles a unit has left, as last drawn: { at, way }. */
+  muzzle(v, i) { const L = v.guns; return L?.length ? L[i % L.length] : { at: [v.x, (v.y || 0) + 0.6, v.z], way: [Math.sin(v.head), 0, Math.cos(v.head)] }; }
   duel(v, e, foe) {
     const D = UNITS[v.type], a = [v.x, (v.y || 0) + 0.5, v.z], b = [foe.x, (foe.y || 0) + 0.45, foe.z], big = v.type === 'battleship' || foe.type === 'battleship' ? 1.8 : D.domain === 'sea' ? 1.2 : 0.7;
     v.want = Math.atan2(b[0] - a[0], b[2] - a[2]); foe.want = v.want + Math.PI;
     if (v.type === 'submarine') { this.hear('torpedo', a[0], a[2]); for (let i = 0; i < 26; i++) this.fx.wake(lerp(a[0], b[0], i / 26), 0.1, lerp(a[2], b[2], i / 26), 0, 0); setTimeout(() => this.fx.explode(b[0], 0.4, b[2], 1.3, true), 380); return; }
-    for (let i = 0; i < 11; i++) { const j = () => (Math.random() - 0.5) * 1.3, d = i * 0.055 + Math.random() * 0.04, back = i % 3 === 1; const p = back ? b : a, q = back ? a : b; this.fx.tracer([p[0] + j(), p[1], p[2] + j()], [q[0] + j(), q[1], q[2] + j()], d, v.side ^ back ? [1, 0.35, 0.25] : [1, 0.8, 0.35]); setTimeout(() => { const gun = back ? foe.type : v.type; if (gun === 'battleship') { if (i % 4 < 2) this.hear('naval', p[0], p[2]); } else if (UNITS[gun].domain === 'sea') { if (i % 2 === 0) this.hear('cannon', p[0], p[2]); } else this.hear(gun === 'artillery' && i % 5 === 0 || gun === 'tank' && i % 3 === 0 || gun === 'apc' && i % 5 === 0 ? 'cannon' : 'rifle', p[0], p[2]); (back ? foe : v).kick = 1; this.fx.flash(p[0] + j(), p[1] + 0.1, p[2] + j(), big); if (i % 4 === 0 && (gun !== 'army' || i === 0)) this.fx.explode(q[0] + j() * 1.4, q[1] - 0.1, q[2] + j() * 1.4, 0.32 * big, D.domain === 'sea'); }, d * 1000); }
+    for (let i = 0; i < 11; i++) { const j = () => (Math.random() - 0.5) * 1.3, d = i * 0.055 + Math.random() * 0.04, back = i % 3 === 1; const p = back ? b : a, q = back ? a : b, by = back ? foe : v, gunned = !!RANKS[by.type], from = gunned ? this.muzzle(by, i).at : [p[0] + j(), p[1], p[2] + j()]; this.fx.tracer(from, [q[0] + j(), q[1], q[2] + j()], d, v.side ^ back ? [1, 0.35, 0.25] : [1, 0.8, 0.35]); setTimeout(() => { const gun = back ? foe.type : v.type; if (gun === 'battleship') { if (i % 4 < 2) this.hear('naval', p[0], p[2]); } else if (UNITS[gun].domain === 'sea') { if (i % 2 === 0) this.hear('cannon', p[0], p[2]); } else this.hear(gun === 'artillery' && i % 5 === 0 || gun === 'tank' && i % 3 === 0 || gun === 'apc' && i % 5 === 0 ? 'cannon' : 'rifle', p[0], p[2]); (back ? foe : v).kick = 1; if (gunned) { const m = this.muzzle(by, i); if (gun === 'tank') { if (i % 3 < 2) this.fx.muzzle(m.at, m.way); } else this.fx.flash(...m.at, 0.3); } else this.fx.flash(p[0] + j(), p[1] + 0.1, p[2] + j(), big); if (i % 4 === 0 && (gun !== 'army' || i === 0)) { const hit = RANKS[(back ? v : foe).type] ? 2.6 : 1.4; this.fx.explode(q[0] + j() * hit, q[1] - 0.1, q[2] + j() * hit, 0.32 * big, D.domain === 'sea'); } }, d * 1000); }
   }
   act(v, dt) {
     const g0 = this.g;
@@ -292,7 +298,7 @@ export class Stage {
     }
     if (q.k === 'gun') {        // a tank gun at two sectors: flat, fast, and over in a moment
       const X = this.X(q.e.x), Z = this.Z(q.e.y); v.want = Math.atan2(X - v.x, Z - v.z); if (age < 0.35) return true;
-      if (!q.on) { q.on = true; v.kick = 1; const sx = Math.sin(v.want), cx = Math.cos(v.want), x = v.x + sx * 1.6, z = v.z + cx * 1.6, j = () => (Math.random() - 0.5) * 2; this.hear('cannon', v.x, v.z); this.fx.flash(x, v.y + 0.6, z, 1.2); this.fx.tracer([x, v.y + 0.6, z], [X + j() * 0.5, 0.9, Z + j() * 0.5], 0, [1, 0.85, 0.5]); setTimeout(() => this.fx.explode(X + j(), 0.8, Z + j(), q.e.hit ? 1 : 0.6), 260); }
+      if (!q.on) { q.on = true; v.kick = 1; const sx = Math.sin(v.want), cx = Math.cos(v.want), x = v.x + sx * 1.6, z = v.z + cx * 1.6, j = () => (Math.random() - 0.5) * 2, tip = this.muzzle(v, 0); this.hear('cannon', v.x, v.z); this.fx.muzzle(tip.at, tip.way, 1.3); this.fx.tracer(tip.at, [X + j() * 0.5, 0.9, Z + j() * 0.5], 0, [1, 0.85, 0.5]); setTimeout(() => this.fx.explode(X + j(), 0.8, Z + j(), q.e.hit ? 1 : 0.6), 260); }
       if (age > 0.95) v.q.shift(); return true;
     }
     if (q.k === 'drop') {
@@ -334,7 +340,7 @@ export class Stage {
     if (age > (q.t || 0)) v.q.shift(); return true;
   }
   drawUnits(dt) {
-    const { g, world } = this, drawn = new Set();
+    const { g, world } = this, drawn = new Set(), engaged = new Set(); for (const v of this.vis.values()) for (const q of v.q) { if (q.foe) engaged.add(q.foe.id); if (q.e?.foe != null) engaged.add(q.e.foe); }
     for (const u of g.units.values()) {
       if (u.on != null && !(this.vis.get(u.id)?.q.length)) { this.vis.delete(u.id); continue; }
       if (!g.visible(0, u) && !this.vis.get(u.id)?.q.length) { this.vis.delete(u.id); continue; }
@@ -343,9 +349,24 @@ export class Stage {
       if (!moving) {
         if (s.air && u.type === 'fighter') { const a = this.time * 0.9 + v.phase, tx = s.x + Math.cos(a) * 2.6, tz = s.z + Math.sin(a) * 2.6; v.x = lerp(v.x, tx, dt * 3); v.z = lerp(v.z, tz, dt * 3); v.want = -a; v.bank = -0.5; v.speed = 5; } else if (s.air) { const a = this.time * 0.4 + v.phase; v.x = lerp(v.x, s.x + Math.cos(a) * 3.2, dt * 2); v.z = lerp(v.z, s.z + Math.sin(a) * 3.2, dt * 2); v.want = -a; v.bank = -0.25; v.speed = 4; } else { const dx = s.x - v.x, dz = s.z - v.z, d = Math.hypot(dx, dz), sp = Math.min(9, d * 3 + 1.2); v.bank = 0; if (d > 0.05) { v.x += dx / d * Math.min(d, sp * dt); v.z += dz / d * Math.min(d, sp * dt); v.want = Math.atan2(dx, dz); v.speed = sp; } else { v.speed = 0; if (s.head != null) v.want = s.head; } }
       }
+      if (!v.q.length && !engaged.has(u.id) || v.hp == null) this.wound(v, u);      // damage shows once the shots that did it have landed
       this.place(v, u, s, dt);
     }
     for (const v of [...this.vis.values()]) if (!drawn.has(v.id) && this.vis.has(v.id)) { if (v.q.length) this.act(v, dt); else if (!v.doomed || (v.idle = (v.idle || 0) + dt) > 6) { this.vis.delete(v.id); continue; } if (this.vis.has(v.id)) this.place(v, null, {}, dt); }
+  }
+  /** Bring what is seen of a unit's strength up to date. A vehicle lost from a unit that fights on is left burning. */
+  wound(v, u) {
+    const R = RANKS[v.type], was = v.hp; v.hp = u.hp; if (!R || was == null || u.hp >= was) return; const sin = Math.sin(v.head), cos = Math.cos(v.head);
+    for (let i = u.hp; i < Math.min(was, R.length); i++) { const [x, z] = R[i], w = { ...v, x: v.x + x * cos + z * sin, z: v.z - x * sin + z * cos, id: v.id + i }; this.fx.explode(w.x, (v.y || 0) + 0.4, w.z, 0.5); this.wreck(w); }
+  }
+  /** Fires and smoke from the holes in a ship: more of both the less strength it has left. */
+  damage(v, hurt, y, dt) {
+    const { fx } = this, [L, deck] = HULL[v.type], n = Math.ceil(hurt * 4), sin = Math.sin(v.head), cos = Math.cos(v.head);
+    for (let i = 0; i < n; i++) {
+      const a = (hash2(v.id, i, 21) * 2 - 1) * L, b = (hash2(v.id, i, 22) - 0.5) * 0.5, x = v.x + a * sin + b * cos, z = v.z + a * cos - b * sin, bad = hurt >= 0.5, vx = sin * v.speed, vz = cos * v.speed;
+      for (let k = dt * (3 + 12 * hurt) * (1 + v.speed * 0.35), back = 0; k > 0; k--) if (Math.random() < k) { back = Math.random() * v.speed * dt; fx.smoke(x - sin * back, y + deck, z - cos * back, bad ? { r: 0.07, gr: 0.066, b: 0.066, a: 0.62, s0: 0.42, s1: 2.7, vy: 1.3, vx: 0.25 + vx * 0.2, vz: 0.12 + vz * 0.2 } : { r: 0.3, gr: 0.3, b: 0.31, a: 0.38, s0: 0.22, s1: 1.4 }); }
+      if (bad && i < n - 1 && Math.random() < dt * 34) fx.fires.add({ x: x + Math.random() * 0.4 - 0.2, y: y + deck - 0.05, z: z + Math.random() * 0.4 - 0.2, on: v, ox: v.x, oz: v.z, vy: 1.3, s0: 0.8, s1: 0.12, life: 0.45, r: 2.6, gr: 2.2, b: 1.8 });
+    }
   }
   /** A pair of drones: out from the squad, then circling over what they watch. */
   drawDrones(v, u) {
@@ -355,7 +376,7 @@ export class Stage {
   }
   place(v, u, s, dt) {
     if (v.type === 'army' || v.q[0]?.k === 'sting') this.drawDrones(v, u);
-    const { pools, world, fx } = this, T = TEAM[v.side], D = UNITS[v.type], air = D.domain === 'air', near = this.cam.dist < 300;
+    const { pools, world, fx } = this, T = TEAM[v.side], D = UNITS[v.type], air = D.domain === 'air', near = this.cam.dist < 300, hurt = v.hp == null ? 0 : clamp(1 - v.hp / D.str, 0, 1);
     if (v.want != null) { let d = v.want - v.head; d = Math.atan2(Math.sin(d), Math.cos(d)); const k = Math.min(1, dt * (air ? 9 : D.domain === 'sea' ? 4.5 : 8)); v.head += d * k; v.roll = lerp(v.roll, v.bank ?? clamp(-d * 1.3, -0.9, 0.9), Math.min(1, dt * 6)); }
     const gh = world.height(v.x, v.z), alt = air ? (s.y != null && !v.q.length ? s.y : Math.max(1, gh) + ({ bomber: 4.6, nuke: 5, airlift: 5.2 }[v.type] || 3.4) - (v.dive || 0) * 0.9 + (v.climb || 0)) : D.domain === 'sea' ? 0 : gh; v.y = v.y == null ? alt : lerp(v.y, alt, Math.min(1, dt * (air ? 3 : 20)));
     if ((s.hide && !v.q.length) || v.q[0]?.hide) return; const sin = Math.sin(v.head), cos = Math.cos(v.head), o = { team: T, yaw: v.head };
@@ -373,21 +394,26 @@ export class Stage {
           if (this.cam.dist < 160 && !lift) for (const [a, b, t] of [[-0.42, -0.42, 0.5], [0.4, -0.5, -0.4], [-0.72, -0.9, 1.1]]) { const q = P(x + a * 0.85, b); pools.put(close ? 'soldier' : 'soldierFar', q[0], world.height(...q), q[1], { team: T, yaw: v.head + (st ? 0 : t + Math.sin(this.time * 0.4 + a * 9) * 0.2), phase: v.phase * 1.7 + a * 7, stride: st }); }
         }
       } else {
-        // a pair of vehicles, the second covering the first
+        // one vehicle for each point of strength, the leader in front
         const m = v.type, passengers = u ? this.g.cargo(u).length : 0;
-        for (const [x, z, k] of [[-0.78, 0.45, 0], [0.78, -0.5, 1]]) {
-          const p = P(x, z), y = world.height(...p) + lift; canopy(p[0], y, p[1]); const pitch = lift ? 0 : pit(x, z - 0.8, z + 0.8) - 0.07 * v.kick; pools.put(close ? m : m + 'Far', p[0], y, p[1], { ...o, pitch }); if (v.speed > 3 && near && Math.random() < dt * 9) { const [a, b] = P(x, z - 0.95); fx.dust(a, world.height(a, b) + 0.1, b); }
+        const guns = (v.guns = []), out = m === 'tank' ? [1.44, 0.565] : [0.62, 0.66];
+        for (const [k, [x, z]] of RANKS[m].slice(0, Math.max(1, v.hp ?? 9)).entries()) {
+          const p = P(x, z), y = world.height(...p) + lift; canopy(p[0], y, p[1]); const pitch = lift ? 0 : pit(x, z - 0.8, z + 0.8) - 0.07 * v.kick, cp = Math.cos(pitch), sp = Math.sin(pitch), f = out[0] * cp + out[1] * sp; guns.push({ at: [p[0] + sin * f, y + out[1] * cp - out[0] * sp, p[1] + cos * f], way: [sin * cp, -sp, cos * cp] }); pools.put(close ? m : m + 'Far', p[0], y, p[1], { ...o, pitch, char: hurt * 0.4 }); if (hurt > 0 && k === 0 && near && !lift && Math.random() < dt * 7 * hurt) { const [a, b] = P(x, z - 0.6); fx.smoke(a, y + 0.6, b, { r: 0.2, gr: 0.2, b: 0.2, a: 0.42, s0: 0.16, s1: 1.1, life: 2.6 }); } if (v.speed > 3 && near && Math.random() < dt * 9) { const [a, b] = P(x, z - 0.95); fx.dust(a, world.height(a, b) + 0.1, b); }
           if (k < passengers && this.cam.dist < 120) for (const e of [-1, 1]) { const q = P(x + e * 0.15, z - 0.42); pools.put(close ? 'soldier' : 'soldierFar', q[0], y + 0.36 + 0.42 * Math.sin(pitch), q[1], { team: T, yaw: v.head + e * (0.9 + 0.3 * Math.sin(this.time * 0.5 + v.phase + k)) }); }
         }
       }
     } else if (air) {
-      const parked = s.y != null && !v.q.length; pools.put(v.type, v.x, v.y + (parked ? 0 : Math.sin(this.time * 1.6 + v.phase) * 0.12), v.z, { ...o, roll: parked ? 0 : v.roll, s: { airlift: 0.78, nuke: 0.85 }[v.type] || 0.72 });
+      const parked = s.y != null && !v.q.length; pools.put(v.type, v.x, v.y + (parked ? 0 : Math.sin(this.time * 1.6 + v.phase) * 0.12), v.z, { ...o, char: hurt * 0.7, roll: parked ? 0 : v.roll + hurt * 0.22 * Math.sin(this.time * 1.1 + v.phase), s: { airlift: 0.78, nuke: 0.85 }[v.type] || 0.72 });
+      if (hurt > 0 && near) {      // one engine alight: a black trail in the air, a wisp on the ground
+        const x = v.x + cos * 0.55, z = v.z - sin * 0.55; if (Math.random() < dt * (parked ? 3 : 34)) fx.smoke(x - sin * 0.4, v.y, z - cos * 0.4, { r: 0.1, gr: 0.095, b: 0.095, a: 0.55, s0: 0.2, s1: 1.2, vy: 0.3, life: 2.6 });
+        if (!parked && Math.random() < dt * 30) fx.fires.add({ x: x - sin * 0.2, y: v.y, z: z - cos * 0.2, on: v, ox: v.x, oz: v.z, s0: 0.34, s1: 0.1, life: 0.2, r: 2.8, gr: 2.2, b: 1.6 });
+      }
       if (!parked && v.speed > 30 && near) fx.smokes.add({ x: v.x - sin * 0.8, y: v.y, z: v.z - cos * 0.8, s0: 0.12, s1: 0.5, life: 0.9, r: 0.95, gr: 0.97, b: 1, a: 0.24 });
     } else {
-      const b = Math.sin(this.time * 0.9 + v.phase) * 0.045, y = (v.type === 'submarine' ? -0.16 : 0) + b, tl = { ...o, pitch: Math.sin(this.time * 0.7 + v.phase) * 0.014, roll: Math.sin(this.time * 0.8 + v.phase * 2) * 0.03 + v.roll * 0.08 }; pools.put(v.type, v.x, y, v.z, tl);
+      const b = Math.sin(this.time * 0.9 + v.phase) * 0.045, y = (v.type === 'submarine' ? -0.16 : 0) + b - hurt * 0.12, list = hurt * 0.2 * (hash2(v.id, 5, 9) > 0.5 ? 1 : -1), tl = { ...o, char: hurt * 0.9, pitch: Math.sin(this.time * 0.7 + v.phase) * 0.014 - hurt * 0.02, roll: Math.sin(this.time * 0.8 + v.phase * 2) * 0.03 + v.roll * 0.08 + list }; pools.put(v.type, v.x, y, v.z, tl);
       const n = u ? this.g.cargo(u).length : 0; if (n && near) for (let i = 0; i < n; i++) if (v.type === 'transport') { const c = this.g.cargo(u)[i], lx = (i % 2 ? 1 : -1) * 0.36, lz = 1.25 - (i >> 1) * 0.72, on = (dx, dz) => [v.x + (lx + dx) * cos + (lz + dz) * sin, y + 0.7, v.z - (lx + dx) * sin + (lz + dz) * cos]; if (c.type !== 'army') pools.put(c.type + 'Far', ...on(0, 0), { ...o, s: 0.44 }); else if (this.cam.dist < 160) for (let k = 0; k < 6; k++) pools.put('soldierFar', ...on((k % 3 - 1) * 0.16, (k > 2 ? 0.14 : -0.14)), { ...o, s: 0.6 }); } else { const lx = i < 6 ? 0.72 : -1.05, lz = i < 6 ? -3 + i * 0.52 : -2 + (i - 6) * 0.6; pools.put('fighter', v.x + lx * cos + lz * sin, y + 0.95, v.z - lx * sin + lz * cos, { ...o, yaw: v.head + (lx > 0 ? -0.7 : 0.7), s: 0.27 }); }
       if (v.speed > 6 && near && v.type !== 'submarine') for (const e of [-1, 1]) if (Math.random() < dt * 22) { const l = { destroyer: 2.5, transport: 2.6, battleship: 3.5, carrier: 3.6 }[v.type]; fx.smokes.add({ x: v.x + sin * l + cos * e * 0.15, y: 0.2, z: v.z + cos * l - sin * e * 0.15, vx: cos * e * 1.4, vz: -sin * e * 1.4, vy: 1.1, g: 3, s0: 0.12, s1: 0.5, life: 0.5, r: 0.95, gr: 1, b: 1, a: 0.45 }); }   // spray off the bow
-      if (u && u.hp <= D.str / 2 && near && Math.random() < dt * 9) fx.smoke(v.x, 1, v.z, { r: 0.1, gr: 0.1, b: 0.1, a: 0.55, s1: 1.8 });
+      if (hurt > 0 && near) this.damage(v, hurt, y, dt);
     }
   }
 

@@ -1,3 +1,4 @@
+import { fromFile, toFile, fileName } from '../web/js/engine/savefile.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, UNITS } from '../web/js/engine/game.js';
@@ -172,7 +173,13 @@ test('a nuclear bomb destroys the sector and closes it and the land around it fo
   const twin = Game.load(JSON.parse(JSON.stringify(g))); assert.equal(twin.city(4, 1), null); assert.equal(JSON.stringify(twin), JSON.stringify(g)); assert.equal(twin.level, 8, 'the difficulty is saved, not the hills'); assert.ok(UNITS.nuke.cost >= 3 * UNITS.bomber.cost);
 });
 test('bombers cost more and hit wider every hundred days', () => { const g = board(['A##B']); g.day = 302; assert.equal(g.costNow('bomber'), 35); assert.equal(g.blastNow(), 3); });
-test('ships mend a point a day in port', () => { const g = board(['A...B']), b = g.add('battleship', 0, 0, 0); b.hp = 5; day(g); assert.equal(b.hp, 6); assert.equal(b.moves, 2, 'crippled ships are slow'); });
+test('a damaged piece that ends its day in a city is laid up two days, then as good as new', () => {
+  const g = board(['A...B', '#####']), b = g.add('battleship', 0, 0, 0), k = g.add('tank', 0, 2, 1), w = g.add('tank', 0, 0, 0); b.hp = 5; k.hp = 1; w.hp = 2;
+  day(g); assert.equal(b.hp, 5); assert.equal(b.moves, 0); assert.equal(b.attacks, 0); assert.ok(!g.needsOrders(b)); assert.equal(k.moves, 1, 'crippled, but not in a city'); assert.equal(k.fix, undefined);
+  const t = g.add('transport', 0, 0, 0); assert.ok(!g.hasRoom(t, w), 'not aboard while under repair'); const h = Game.load(JSON.parse(JSON.stringify(g)));
+  day(g); assert.equal(b.moves, 0); g.drain(); day(g); assert.equal(b.hp, 15); assert.equal(b.moves, 3); assert.equal(w.hp, 3); assert.equal(b.fix, undefined); assert.equal(g.drain().filter((e) => e.t === 'repaired').length, 2); assert.equal(k.hp, 1);
+  day(h); day(h); assert.equal(h.units.get(b.id).hp, 15, 'through a save'); day(g); assert.equal(b.moves, 3, 'and only once');
+});
 test('taking the last city wins', () => {
   for (let s = 0; ; s++) { const g = board(['A#B']), a = g.add('army', 0, 1, 0); g.rng = new RNG(s); g.step(a, 2, 0); if (g.cities[1].owner === 0) { assert.equal(g.over.winner, 0); assert.equal(g.outcome().how, 'conquest'); break; } }
 });
@@ -276,4 +283,19 @@ test('ground forces cross pack ice; ships break into it and stop; a nuclear stri
 test('pack ice never closes a port, and saves from before climates have none', () => {
   let n = 0; for (let seed = 1; seed < 12; seed++) { const g = Game.create({ seed, world: 'ice' }); for (let i = 0; i < g.ice.length; i++) if (g.ice[i]) { n++; assert.equal(g.land[i], 0); const x = i % g.w, y = (i / g.w) | 0; assert.ok(!g.cities.some((c) => c.port && Math.max(Math.abs(c.x - x), Math.abs(c.y - y)) <= 1)); } } assert.ok(n > 500);
   const o = JSON.parse(JSON.stringify(Game.create({ seed: 4, world: 'ice' }))); delete o.climate; delete o.ice; const g = Game.load(o); assert.equal(g.spell(), null); assert.ok(!g.ice.some(Boolean)); assert.equal(g.fuelOf('fighter'), 20);
+});
+test('the war keeps its history, and its end lifts the fog', () => {
+  const g = board(['A##B', '####']); g.history = [[1, 1, 1]]; for (let i = 0; i < 3; i++) { g.startTurn(); g.endTurn(); g.startTurn(); g.endTurn(); } assert.deepEqual(g.history.map((h) => h[0]), [1, 2, 3, 4]);
+  assert.deepEqual(Game.load(JSON.parse(JSON.stringify(g))).history, g.history); const q = g.add('army', 1, 2, 1); g.surrender(1); g.reveal(); assert.ok(g.visible(0, q)); assert.ok(g.sides[0].seen.every(Boolean));
+  const o = g.outcome(); assert.equal(o.winner, 0); assert.equal(o.how, 'surrender'); assert.equal(o.enemy.cities, 1); assert.equal(o.history.at(-1)[0], g.day); assert.equal(g.outcome().history.length, o.history.length);
+  const old = JSON.parse(JSON.stringify(g)); delete old.history; assert.ok(Game.load(old).outcome().history.length === 1);
+});
+test('a game goes to a file and back, and a bad file is refused', () => {
+  const g = Game.create({ seed: 9, world: 'ice', size: 'moon', planet: 'Tarsis' }); for (let i = 0; i < 70 && !g.over; i++) { playTurn(g); g.endTurn(); } if (g.side) { playTurn(g); g.endTurn(); } g.drain(); assert.ok(!g.over);
+  const text = toFile(g), a = Game.load(fromFile(text)), b = Game.load(JSON.parse(JSON.stringify(g))); assert.equal(fileName(g), `Imperium Tarsis day ${g.day}.json`); assert.equal(JSON.stringify(a), JSON.stringify(g));
+  for (let i = 0; i < 12; i++) for (const q of [a, b]) { playTurn(q); q.endTurn(); q.drain(); } assert.equal(JSON.stringify(a), JSON.stringify(b), 'and plays on the same');
+  const bad = (f, why = /damaged/) => { const o = JSON.parse(text); f(o); assert.throws(() => fromFile(JSON.stringify(o)), why); };
+  for (const s of ['', 'hello', 'null', '[]', '{}', '{"game":"other"}']) assert.throws(() => fromFile(s), /not an Imperium/); bad((o) => { o.v = 2; }, /newer/);
+  bad((o) => { o.land = o.land.slice(1); }); bad((o) => { o.units[0].type = 'constructor'; }); bad((o) => { o.units[0].x = 999; }); bad((o) => { o.units[0].on = 987654; }); bad((o) => { o.units[0].on = o.units[0].id; }); bad((o) => { o.cities[0].name = 5; }); bad((o) => { o.sides.pop(); }); bad((o) => { o.day = '<b>'; }); bad((o) => { o.size = 'toString'; }); bad((o) => { o.units.push(o.units[0]); });
+  const o = JSON.parse(text); o.planet = '<img src=x onerror="alert(1)">'; assert.ok(!/[<>"]/.test(fromFile(JSON.stringify(o)).planet));
 });

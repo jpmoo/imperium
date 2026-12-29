@@ -2,18 +2,15 @@
 
 ## The shape of the game
 
-1. **Planetary conquest** (built). One planet, two sides, one city each.
-2. **Space** (to come). Resources gathered from planets pay for the conquest of the next ones.
+One planet, two sides, one city each. A war ends when a side holds no cities or surrenders.
 
-## Where the space phase connects
-
-- `Game.create({ seed, size, world, level, planet })` makes a planet. The space map can hold planets as just those five values.
-- `game.outcome()` returns the result: winner, how it ended, days taken, cities held, surviving pieces by type, pieces built, lost and destroyed. The last one is stored in the browser as `imperium.last`.
-- Nothing yet lets you bring forces or resources down to a planet, and planets do not yet yield resources. Both need design decisions first (see the end).
+- `Game.create({ seed, size, world, level, planet })` makes a planet; the same five values always make the same one.
+- `game.outcome()` returns the result: winner, how it ended, days taken, cities held, surviving pieces by type, pieces built, lost and destroyed on each side, and the cities each side held day by day (`game.history`). When the war is over, `game.reveal()` lifts the fog.
+- `engine/savefile.js` turns a game into a file and checks one that comes in: every number, position and order, and nothing in a name that could read as markup.
 
 ## What follows the manual
 
-Pieces with the manual's strength, movement and fuel; one piece at a time per city; ships only from ports; infantry alone takes cities and is spent doing it; eight infantry to a transport and ten fighters to a carrier; two attacks a day, one when crippled; repair in port at a point a day; ships in port defending at an eighth; doubled attacks for submarines, for fighters against aircraft and for destroyers against submarines; submarines hidden from all but destroyers; sighted armies staying visible two more days, aircraft three; bombers that cost more and hit wider every hundred days; sleep, wake, destination, patrol, load, stack move, skip; air rally points; the enemy offering surrender.
+Pieces with the manual's strength, movement and fuel; one piece at a time per city; ships only from ports; infantry alone takes cities and is spent doing it; eight infantry to a transport and ten fighters to a carrier; two attacks a day, one when crippled; ships in port defending at an eighth; doubled attacks for submarines, for fighters against aircraft and for destroyers against submarines; submarines hidden from all but destroyers; sighted armies staying visible two more days, aircraft three; bombers that cost more and hit wider every hundred days; sleep, wake, destination, patrol, load, stack move, skip; air rally points; the enemy offering surrender.
 
 ## Where it differs, and why
 
@@ -35,11 +32,5 @@ Pieces with the manual's strength, movement and fuel; one piece at a time per ci
 - **Attacks on a sector.** Artillery, fighters and bombers may attack any sector in reach, seen or not. Something hidden there can be hit and is revealed; an empty sector costs the attack. The computer does not yet fire blind.
 - **Climates** (not in the manual; numbers in `CLIMATE` and `SPELL`). Temperate: heavy rain holds tanks and APCs to 1 sector a day. Ocean: gales halve ships' moves. Arid: aircraft always carry a quarter less fuel. Glacial: pack ice in bays and straits carries ground forces and ends the day of any ship that enters it, never beside a port; blizzards cut sight by 1. Spells come about every 14 days for 3 or 4 days, worked out from the seed and the day, and hit both sides alike. Games saved before climates existed go on without them.
 - **Anti-aircraft guns.** An enemy city fires once a day at each aircraft that comes beside it or attacks it: 1 in 5 for fighters, bombers and airlifters (with all aboard), 1 in 10 for nuclear bombers. Neutral cities have none. This replaces the old risk on a strafing pass that missed. Aircraft under orders prefer an equally short way out of reach.
+- **Damage and repair.** Damage shows: a tank unit is drawn as three tanks and an APC unit as two vehicles, one for each point of strength, and those lost are left burning where they were hit; ships and large aircraft scorch, smoke, burn and list. A damaged unit that ends its day in a city of its side (a port, for a ship) stays there 2 days (`RULES.repairDays`) and is then at full strength. The manual mends a ship a point a day.
 - **Stacks** move at the pace of the slowest piece and can be split at any time. Only one piece of a stack attacks at a time. Ground pieces and ships cannot march as one stack, and aircraft only within a day's move of it.
-
-## Open questions for the space phase
-
-- What does a planet yield: one resource or several, by world type, by city held?
-- Can you land with forces already built, and does that replace the single starting city?
-- Does a planet stay conquered, or can it be attacked again?
-- Is space turn by turn like the planets, on the same calendar?

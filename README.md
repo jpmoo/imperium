@@ -1,6 +1,6 @@
 # Imperium
 
-**Conquest of worlds, one planet at a time. A turn-based strategy game in 3D that runs in your browser.**
+**Two sides, one planet. A turn-based strategy game in 3D that runs in your browser.**
 
 <a href="https://www.buymeacoffee.com/jpmoo" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
 
@@ -12,8 +12,6 @@ Zoom out to the whole theater under its weather, or in until you can pick out si
 ![A nuclear strike](docs/screenshots/nuclear-strike.png)
 *A caption.*
 -->
-
-This is the first part of the game, the war on the planet. A phase in space, where resources pay for the conquest of one world after another, is planned.
 
 ## Quick start
 
@@ -32,7 +30,7 @@ The game opens in your browser at http://127.0.0.1:8196/. Leave the window that 
 
 **Browser.** Use a current Chrome, Edge, Firefox or Safari with hardware acceleration on. A computer with a weak graphics chip will do better on Menu, Graphics, Low.
 
-**Saved games** are kept by the browser, for that address. Another browser, or another port, has its own.
+**Saved games.** The game saves itself in the browser as you play, for that address: another browser, or another port, has its own. To keep a copy or move a game to another computer, use **Menu, Save to a file**, and **Load a saved game** on the title screen.
 
 ### If it does not start
 
@@ -74,6 +72,7 @@ You see only what is near your own pieces and cities. The rest is under fog, or 
 - **Forest** hides whoever is in it until they fire or you walk into them. Artillery, fighters and bombers can attack a sector where you only suspect an ambush.
 - **Cities** fire on enemy aircraft that come close.
 - **Stacks:** pieces in the same sector can move together, then split up.
+- **Damage** shows: tank units lose tanks, ships smoke, burn and list. End a damaged unit's day in one of your cities (a port, for a ship) and it is fully repaired after 2 days there.
 
 ### Climates
 
@@ -130,7 +129,7 @@ plays the computer against itself: games, size (`moon`, `planet`, `giant`), worl
 
 The game is plain JavaScript with no build step.
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the design and what the space phase will plug into.
+See [docs/DESIGN.md](docs/DESIGN.md) for the design and how it differs from the original.
 
 ## Credits
 

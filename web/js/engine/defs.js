@@ -29,6 +29,7 @@ export const RULES = {
   footing: 2,              // attack is multiplied by this for higher ground or for coming out of forest, and divided for the reverse
   // a city's guns fire once a day at each enemy aircraft that comes beside it or attacks it: the chance of bringing it down
   flak: { fighter: 0.2, bomber: 0.2, airlift: 0.2, nuke: 0.1 },
+  repairDays: 2,           // a damaged piece that ends its day in a city of its side stays there this many days, and is then as good as new
   bomberStepDays: 100,     // every so many days a bomber costs more and its blast grows by a sector
   bomberStepCost: 5,
 };

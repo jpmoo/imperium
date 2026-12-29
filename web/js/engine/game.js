@@ -20,12 +20,12 @@ export class Game {
     });
     g.index(); if (CLIMATE[world].ice) g.freeze();
     m.starts.forEach((id, s) => { const c = g.cities[id]; c.owner = s; g.setProduction(c, 'army'); g.look(s, c.x, c.y); });
-    g.events.length = 0;
+    g.history = [[1, 1, 1]]; g.events.length = 0;
     return g;
   }
   toJSON() {
-    const { v, seed, size, world, level, planet, climate, w, h, day, side, tick, nextId, over, cities } = this;
-    return { v, seed, size, world, level, planet, climate, w, h, day, side, tick, nextId, over, cities, rng: this.rng.s,
+    const { v, seed, size, world, level, planet, climate, w, h, day, side, tick, nextId, over, history, cities } = this;
+    return { v, seed, size, world, level, planet, climate, w, h, day, side, tick, nextId, over, history, cities, rng: this.rng.s,
       land: this.land.join(''), dead: this.dead.join(''), ice: this.ice.join(''), units: [...this.units.values()], sides: this.sides.map((s) => ({ ...s, seen: s.seen.join('') })) };
   }
   static load(o) {
@@ -76,10 +76,13 @@ export class Game {
   hold(u) { return UNITS[u.type].cap ? this.cargo(u).flatMap((v) => [v, ...this.hold(v)]) : []; }
   /** Places taken aboard. An APC takes two on a transport, with or without its own passengers. */
   used(u) { return UNITS[u.type].cap ? this.cargo(u).reduce((n, v) => n + (UNITS[v.type].size || 1), 0) : 0; }
-  hasRoom(v, u) { const D = UNITS[v.type]; return v !== u && v.side === u.side && v.on == null && !!D.carries?.includes(u.type) && (D.domain === 'land' || u.type === 'fighter' || this.grounded(v)) && this.used(v) + (UNITS[u.type].size || 1) <= D.cap; }
+  hasRoom(v, u) { const D = UNITS[v.type]; return v !== u && v.side === u.side && v.on == null && u.fix == null && !!D.carries?.includes(u.type) && (D.domain === 'land' || u.type === 'fighter' || this.grounded(v)) && this.used(v) + (UNITS[u.type].size || 1) <= D.cap; }
   spotted(u) { return u.spot >= this.tick; }
   visible(side, u) { return u.side === side || (u.on == null && this.spotted(u)); }
   foes(side, x, y) { return this.here(x, y).filter((u) => u.side !== side && u.on == null); }
+  damaged(u) { return u.hp < UNITS[u.type].str; }
+  /** Out in a city of its own side, where it can be repaired. */
+  docked(u) { return u.on == null && this.city(u.x, u.y)?.owner === u.side; }
   crippled(u) { const s = UNITS[u.type].str; return s > 1 && u.hp <= s / 2; }
   maxMoves(u) { const D = UNITS[u.type], W = this.weather(), m = W.slow?.[u.type] ?? (W.gale && D.domain === 'sea' ? Math.ceil(D.move / 2) : D.move); return this.crippled(u) ? Math.ceil(m / 2) : m; }
   attacksOf(u) { return UNITS[u.type].shots || (UNITS[u.type].move > 1 && !this.crippled(u) ? 2 : 1); }
@@ -187,8 +190,9 @@ export class Game {
     else if (now && s === 0 && now.until === 1) this.emit({ t: 'weather', name: now.name, effect: now.effect, soon: true });
     for (const u of this.units.values()) {
       if (u.side !== s) continue;
-      if (u.hp < UNITS[u.type].str && this.city(u.x, u.y)?.owner === s) u.hp++;
+      const idle = u.fix > 0 && this.docked(u); if (idle) u.fix--; else if (u.fix != null) { if (this.docked(u)) { u.hp = UNITS[u.type].str; this.emit({ t: 'repaired', id: u.id, type: u.type, side: s, x: u.x, y: u.y }); } delete u.fix; }
       u.moves = this.maxMoves(u); u.attacks = this.attacksOf(u); u.done = false; delete u.flak;
+      if (idle) { u.moves = 0; u.attacks = 0; }
       if (u.drone) { if (u.drone.left-- > 0) { u.moves = 0; u.attacks = 0; } else delete u.drone; }
     }
     // pieces that stay put keep watching
@@ -215,22 +219,28 @@ export class Game {
       if (u.side === s && u.fuel != null && u.fuel <= 0 && u.on == null && !this.base(u, u.x, u.y)) {
         this.emit({ t: 'crash', id: u.id, type: u.type, side: s, x: u.x, y: u.y }); this.kill(u);
       }
-      if (u.side === s) { u.alert = null; u.done = false; }
+      if (u.side === s) { u.alert = null; u.done = false; if (u.fix == null && this.damaged(u) && this.docked(u)) u.fix = RULES.repairDays; }
     }
     this.checkOver();
     this.side = 1 - s; this.tick++;
-    if (this.side === 0) this.day++;
+    if (this.side === 0) { this.day++; this.chronicle(); }
   }
+  /** Cities held by each side, day by day, for the account at the end. */
+  chronicle() { const H = (this.history ||= []), now = [this.day, this.mine(0).length, this.mine(1).length]; if (H.at(-1)?.[0] === this.day) H.pop(); H.push(now); }
   checkOver() {
     if (this.over) return;
     for (const s of [1 - this.side, this.side]) if (!this.cities.some((c) => c.owner === s)) { this.over = { winner: 1 - s, how: 'conquest', day: this.day }; this.emit({ t: 'over', ...this.over }); return; }
   }
   surrender(s) { this.over = { winner: 1 - s, how: 'surrender', day: this.day }; this.emit({ t: 'over', ...this.over }); }
-  /** What this planet hands on to the space phase. */
+  /** The war is over: nothing is hidden any more. */
+  reveal() { const s = this.sides[0]; s.seen.fill(1); for (const c of this.cities) if (!c.ruin) s.known[c.id] = c.owner; for (const u of this.units.values()) u.spot = Infinity; }
+  /** How the war went, for the last screen. */
   outcome() {
+    this.chronicle();
     return { planet: this.planet, world: this.world, size: this.size, seed: this.seed, level: this.level, ...this.over,
       cities: this.mine(0).length, cityCount: this.cities.length, survivors: this.force(0).reduce((o, u) => ({ ...o, [u.type]: (o[u.type] || 0) + 1 }), {}),
-      built: this.sides[0].built, lost: this.sides[0].lost, killed: this.sides[0].killed };
+      built: this.sides[0].built, lost: this.sides[0].lost, killed: this.sides[0].killed,
+      enemy: { cities: this.mine(1).length, built: this.sides[1].built, lost: this.sides[1].lost }, ruins: this.cities.filter((c) => c.ruin).length, history: this.history };
   }
 
   // ---- moving -----------------------------------------------------------------------------

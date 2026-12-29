@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "license": "GPL-3.0-only",
   "type": "module",
-  "description": "Conquest of worlds, one planet at a time.",
+  "description": "A turn-based war for one planet, in 3D in the browser.",
   "scripts": {
     "start": "node serve.mjs",
     "test": "node --test tests/rules.test.mjs",
