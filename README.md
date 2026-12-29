@@ -138,6 +138,10 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design and what the space phase wil
 - [Three.js](https://threejs.org), MIT license ([text](web/vendor/LICENSE)).
 - [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed), SIL Open Font License ([text](web/fonts/LICENSE)).
 
+## License
+
+Copyright (C) 2026 jpmoo. Imperium is free software under the [GNU General Public License, version 3](LICENSE): you may use, change and share it, and any version you share must come with its source code under the same license. It comes with no warranty. Three.js and the font keep their own licenses, listed above.
+
 ## Support
 
 If you enjoy the game, you can buy me a coffee.
