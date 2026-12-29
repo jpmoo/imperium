@@ -1,0 +1,19 @@
+{
+  "name": "imperium",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Conquest of worlds, one planet at a time.",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test tests/rules.test.mjs",
+    "sim": "node tests/sim.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@fontsource/saira-semi-condensed": "^6.0.1",
+    "three": "^0.188.0"
+  }
+}

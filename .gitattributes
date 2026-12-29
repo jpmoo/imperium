@@ -1,0 +1,6 @@
+# Windows files are kept with CRLF exactly as they are; shell scripts must have LF
+*.bat     -text
+*.ps1     -text
+*.sh      text eol=lf
+*.command text eol=lf
+web/vendor/** linguist-vendored
