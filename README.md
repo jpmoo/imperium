@@ -24,7 +24,7 @@ Zoom out to the whole theater under its weather, or in until you can pick out si
 
 ## Quick start
 
-1. Download this repository: **Code ▸ Download ZIP**, then unpack it. Or `git clone https://github.com/jpmoo/imperium.git`.
+1. Download the newest `Imperium` zip from [Releases](https://github.com/jpmoo/imperium/releases), then unpack it. Or `git clone https://github.com/jpmoo/imperium.git`.
 2. Start the file for your computer:
 
 | | Start it |

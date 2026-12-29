@@ -1,7 +1,7 @@
 {
   "name": "imperium",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-beta.1",
   "license": "GPL-3.0-only",
   "type": "module",
   "description": "A turn-based war for one planet, in 3D in the browser.",
